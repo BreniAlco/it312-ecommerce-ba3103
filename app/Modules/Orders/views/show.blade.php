@@ -16,7 +16,7 @@
         </span>
 
         @if ($order->status === \App\Modules\Orders\Models\Order::PENDING)
-            <form method="POST" action="{{ route('orders.cancel', $order) }}" onsubmit="return confirm('Cancel this order?');">
+            <form method="POST" action="{{ route('orders.cancel', $order) }}" onsubmit="return confirm('Are you sure?');">
                 @csrf
                 <button type="submit" class="px-4 py-2 rounded bg-red-600 text-white text-sm font-medium hover:bg-red-700">
                     Cancel order

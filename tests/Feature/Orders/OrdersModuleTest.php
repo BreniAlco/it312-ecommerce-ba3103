@@ -128,18 +128,16 @@ class OrdersModuleTest extends TestCase
     {
         $customer = User::where('email', 'customer@shop.test')->firstOrFail();
         $otherUser = User::factory()->create(['role' => 'customer']);
-        $product = Product::firstOrFail();
+        $order = $this->placeOrderForCustomer($customer, 2);
 
-        $this->actingAs($customer)->post(route('cart.add', $product), ['quantity' => 2]);
-        $this->actingAs($customer)->post(route('checkout.store'), ['payment_method' => 'cod']);
-
-        $order = Order::where('user_id', $customer->id)->firstOrFail();
+        Event::fake([OrderCancelled::class]);
 
         $this->actingAs($otherUser)
             ->post(route('orders.cancel', $order))
             ->assertForbidden();
 
-        Event::fake([OrderCancelled::class]);
+        $this->assertSame(Order::PENDING, $order->fresh()->status);
+        Event::assertNotDispatched(OrderCancelled::class);
 
         $this->actingAs($customer)
             ->post(route('orders.cancel', $order))
@@ -150,60 +148,105 @@ class OrdersModuleTest extends TestCase
         Event::assertDispatched(OrderCancelled::class, fn (OrderCancelled $event) => $event->order->id === $order->id);
     }
 
-    public function test_customer_cannot_cancel_non_pending_order(): void
+    public function test_other_user_cannot_cancel_another_customers_order(): void
     {
         $customer = User::where('email', 'customer@shop.test')->firstOrFail();
-        $product = Product::firstOrFail();
-
-        $this->actingAs($customer)->post(route('cart.add', $product), ['quantity' => 1]);
-        $this->actingAs($customer)->post(route('checkout.store'), ['payment_method' => 'cod']);
-
-        $order = Order::where('user_id', $customer->id)->firstOrFail();
-        $order->update(['status' => Order::PAID]);
+        $otherUser = User::factory()->create(['role' => 'customer']);
+        $order = $this->placeOrderForCustomer($customer);
 
         Event::fake([OrderCancelled::class]);
 
-        $this->actingAs($customer)
+        $this->actingAs($otherUser)
             ->post(route('orders.cancel', $order))
-            ->assertRedirect(route('orders.show', $order))
-            ->assertSessionHas('error');
+            ->assertForbidden();
 
-        $this->assertSame(Order::PAID, $order->fresh()->status);
+        $this->assertSame(Order::PENDING, $order->fresh()->status);
         Event::assertNotDispatched(OrderCancelled::class);
+    }
+
+    public function test_customer_cannot_cancel_non_pending_order(): void
+    {
+        $customer = User::where('email', 'customer@shop.test')->firstOrFail();
+        $order = $this->placeOrderForCustomer($customer);
+
+        Event::fake([OrderCancelled::class]);
+
+        foreach ([Order::PAID, Order::SHIPPED, Order::COMPLETED, Order::CANCELLED] as $status) {
+            $order->update(['status' => $status]);
+
+            $this->actingAs($customer)
+                ->post(route('orders.cancel', $order))
+                ->assertRedirect(route('orders.show', $order))
+                ->assertSessionHas('error');
+
+            $this->assertSame($status, $order->fresh()->status);
+        }
+
+        Event::assertNotDispatched(OrderCancelled::class);
+    }
+
+    public function test_cancel_button_only_renders_for_pending_orders(): void
+    {
+        $customer = User::where('email', 'customer@shop.test')->firstOrFail();
+        $order = $this->placeOrderForCustomer($customer);
+
+        $this->actingAs($customer)
+            ->get(route('orders.show', $order))
+            ->assertOk()
+            ->assertSee(route('orders.cancel', $order), false)
+            ->assertSee("confirm('Are you sure?')", false)
+            ->assertSee('Cancel order');
+
+        foreach ([Order::PAID, Order::SHIPPED, Order::COMPLETED, Order::CANCELLED] as $status) {
+            $order->update(['status' => $status]);
+
+            $this->actingAs($customer)
+                ->get(route('orders.show', $order))
+                ->assertOk()
+                ->assertDontSee(route('orders.cancel', $order), false)
+                ->assertDontSee('Cancel order');
+        }
     }
 
     public function test_update_status_enforces_transitions_and_fires_order_cancelled(): void
     {
         $customer = User::where('email', 'customer@shop.test')->firstOrFail();
-        $product = Product::firstOrFail();
-
-        $this->actingAs($customer)->post(route('cart.add', $product), ['quantity' => 1]);
-        $this->actingAs($customer)->post(route('checkout.store'), ['payment_method' => 'cod']);
-
-        $order = Order::where('user_id', $customer->id)->firstOrFail();
+        $cancelledOrder = $this->placeOrderForCustomer($customer);
+        $completedOrder = $this->placeOrderForCustomer($customer);
         $service = app(OrderServiceInterface::class);
 
-        $service->updateStatus($order->id, Order::PAID);
-        $service->updateStatus($order->id, Order::SHIPPED);
-        $service->updateStatus($order->id, Order::COMPLETED);
-        $this->assertSame(Order::COMPLETED, $order->fresh()->status);
+        Event::fake([OrderCancelled::class]);
+
+        $service->updateStatus($cancelledOrder->id, Order::CANCELLED);
+        $this->assertSame(Order::CANCELLED, $cancelledOrder->fresh()->status);
+        Event::assertDispatched(OrderCancelled::class, fn (OrderCancelled $event) => $event->order->id === $cancelledOrder->id);
+
+        $service->updateStatus($completedOrder->id, Order::PAID);
+        $service->updateStatus($completedOrder->id, Order::SHIPPED);
+        $service->updateStatus($completedOrder->id, Order::COMPLETED);
+        $this->assertSame(Order::COMPLETED, $completedOrder->fresh()->status);
 
         $this->expectException(InvalidArgumentException::class);
-        $service->updateStatus($order->id, Order::CANCELLED);
+        $service->updateStatus($completedOrder->id, Order::CANCELLED);
     }
 
     public function test_update_status_rejects_skipping_states(): void
     {
         $customer = User::where('email', 'customer@shop.test')->firstOrFail();
-        $product = Product::firstOrFail();
-
-        $this->actingAs($customer)->post(route('cart.add', $product), ['quantity' => 1]);
-        $this->actingAs($customer)->post(route('checkout.store'), ['payment_method' => 'cod']);
-
-        $order = Order::where('user_id', $customer->id)->firstOrFail();
+        $order = $this->placeOrderForCustomer($customer);
 
         $this->expectException(InvalidArgumentException::class);
         app(OrderServiceInterface::class)->updateStatus($order->id, Order::COMPLETED);
+    }
+
+    private function placeOrderForCustomer(User $customer, int $quantity = 1): Order
+    {
+        $product = Product::firstOrFail();
+
+        $this->actingAs($customer)->post(route('cart.add', $product), ['quantity' => $quantity]);
+        $this->actingAs($customer)->post(route('checkout.store'), ['payment_method' => 'cod']);
+
+        return Order::where('user_id', $customer->id)->latest('id')->firstOrFail();
     }
 
     public function test_admin_can_list_orders_and_update_status(): void

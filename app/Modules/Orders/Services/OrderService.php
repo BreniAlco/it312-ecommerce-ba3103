@@ -97,13 +97,17 @@ class OrderService implements OrderServiceInterface
             throw new InvalidArgumentException("Unknown order status: {$status}");
         }
 
-        $order = Order::findOrFail($orderId);
+        $order = DB::transaction(function () use ($orderId, $status) {
+            $order = Order::whereKey($orderId)->lockForUpdate()->firstOrFail();
 
-        if (! $order->canTransitionTo($status)) {
-            throw new InvalidArgumentException("Cannot transition order from {$order->status} to {$status}.");
-        }
+            if (! $order->canTransitionTo($status)) {
+                throw new InvalidArgumentException("Cannot transition order from {$order->status} to {$status}.");
+            }
 
-        $order->update(['status' => $status]);
+            $order->update(['status' => $status]);
+
+            return $order;
+        });
 
         if ($status === Order::CANCELLED) {
             OrderCancelled::dispatch($order);

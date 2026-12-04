@@ -20,7 +20,7 @@ class OrderController extends Controller
 
     public function show(Request $request, Order $order, ShippingServiceInterface $shipping)
     {
-        abort_if($order->user_id !== $request->user()->id, 403);
+        abort_if((int) $order->user_id !== (int) $request->user()->id, 403);
 
         $order->loadMissing('items');
         $payment = $order->payment()->latest()->first();
@@ -31,7 +31,7 @@ class OrderController extends Controller
 
     public function cancel(Request $request, Order $order, OrderServiceInterface $orders)
     {
-        abort_if($order->user_id !== $request->user()->id, 403);
+        abort_if((int) $order->user_id !== (int) $request->user()->id, 403);
 
         if ($order->status !== Order::PENDING) {
             return redirect()
