@@ -83,3 +83,4 @@ Checkout, order creation from the cart, customer order history and detail, cance
 | --- | --- | --- | --- |
 | | Starter code from instructor | — | Instructor |
 | 2026-11-27 | Implement Must 1–4: customer order detail (`/orders/{order}`) with items, totals, address, payment status, and `ShippingServiceInterface` tracking; customer pending order cancellation (`POST /orders/{order}/cancel`) + `OrderService::updateStatus()` transition enforcement and `OrderCancelled` event; admin order list/detail and status updates (`/admin/orders`); checkout stock re-check (`CatalogServiceInterface::isAvailable()`) and `OrdersModuleTest` feature tests | — | Group 4 |
+| 2026-12-11 | Add customer order search filter (`?q=` by order number or product name, preserved pagination query string, and empty state with clear option) in `/orders`, and add a printable receipt button (`Print receipt`) with `print:hidden` interactive controls in `/orders/{order}` | — | Mendoza, Ezra Sabina |

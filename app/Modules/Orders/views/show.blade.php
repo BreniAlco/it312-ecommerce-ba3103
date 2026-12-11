@@ -5,7 +5,7 @@
 @section('content')
 <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
     <div>
-        <a href="{{ route('orders.index') }}" class="text-sm text-gray-500 hover:underline">&larr; Back to my orders</a>
+        <a href="{{ route('orders.index') }}" class="text-sm text-gray-500 hover:underline print:hidden">&larr; Back to my orders</a>
         <h1 class="text-2xl font-bold mt-1">{{ $order->number() }}</h1>
         <p class="text-sm text-gray-500">Placed on {{ $order->created_at->format('M d, Y g:i A') }}</p>
     </div>
@@ -15,10 +15,14 @@
             {{ $order->status }}
         </span>
 
+        <button type="button" onclick="window.print()" class="px-4 py-2 rounded border border-gray-300 bg-white text-gray-700 text-sm font-medium hover:bg-gray-50 print:hidden">
+            Print receipt
+        </button>
+
         @if ($order->status === \App\Modules\Orders\Models\Order::PENDING)
-            <form method="POST" action="{{ route('orders.cancel', $order) }}" onsubmit="return confirm('Cancel this order?');">
+            <form method="POST" action="{{ route('orders.cancel', $order) }}" class="print:hidden" onsubmit="return confirm('Cancel this order?');">
                 @csrf
-                <button type="submit" class="px-4 py-2 rounded bg-red-600 text-white text-sm font-medium hover:bg-red-700">
+                <button type="submit" class="px-4 py-2 rounded bg-red-600 text-white text-sm font-medium hover:bg-red-700 print:hidden">
                     Cancel order
                 </button>
             </form>

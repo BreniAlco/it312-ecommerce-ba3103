@@ -13,9 +13,23 @@ class OrderController extends Controller
 {
     public function index(Request $request)
     {
-        $orders = Order::where('user_id', $request->user()->id)->latest()->paginate(10);
+        $search = trim((string) $request->query('q', ''));
 
-        return view('orders::index', compact('orders'));
+        $orders = Order::where('user_id', $request->user()->id)
+            ->when($search !== '', function ($query) use ($search) {
+                $query->where(function ($subQuery) use ($search) {
+                    $subQuery->whereHas('items', fn ($itemQuery) => $itemQuery->where('product_name', 'like', "%{$search}%"));
+
+                    if (preg_match('/^(?:ord-?|#)?(\d+)$/i', $search, $matches)) {
+                        $subQuery->orWhere('id', (int) $matches[1]);
+                    }
+                });
+            })
+            ->latest()
+            ->paginate(10)
+            ->withQueryString();
+
+        return view('orders::index', compact('orders', 'search'));
     }
 
     public function show(Request $request, Order $order, ShippingServiceInterface $shipping)
